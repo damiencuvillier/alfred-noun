@@ -75,7 +75,7 @@ def do_setup():
         print(t("setup_already"))
         sys.exit(1)
     base = browser.data_dir()
-    for name in (".setup-done", ".setup-failed", "setup.pid"):
+    for name in (".setup-done", ".setup-failed", ".chromium-path", "setup.pid"):
         try:
             os.remove(os.path.join(base, name))
         except OSError:

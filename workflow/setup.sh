@@ -54,5 +54,16 @@ echo "-- npm install…"
 npm install --no-audit --no-fund
 echo "-- téléchargement de Chromium (réutilise le cache ms-playwright si possible)…"
 npx playwright install chromium
+
+# Le binaire vit dans le cache partagé ms-playwright, hors du workflow : on
+# mémorise son chemin pour que les clients puissent vérifier qu'il est
+# toujours là (cache vidé, montée de version de playwright…).
+CHROMIUM="$("$NODE_BIN" -e "process.stdout.write(require('playwright').chromium.executablePath())")"
+if [ -z "$CHROMIUM" ] || [ ! -e "$CHROMIUM" ]; then
+  echo "ERREUR : Chromium introuvable après installation ($CHROMIUM)"
+  exit 3
+fi
+printf '%s' "$CHROMIUM" >"$DATA_DIR/.chromium-path"
+echo "chromium : $CHROMIUM"
 touch "$DATA_DIR/.setup-done"
 echo "OK — installation terminée"

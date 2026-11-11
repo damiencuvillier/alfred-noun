@@ -114,11 +114,29 @@ def node_available():
     return find_node() is not None
 
 
+def chromium_path():
+    """Chemin du binaire Chromium noté par setup.sh, ou None."""
+    try:
+        with open(
+            os.path.join(data_dir(), ".chromium-path"), "r", encoding="utf-8"
+        ) as handle:
+            return handle.read().strip() or None
+    except OSError:
+        return None
+
+
 def setup_done():
     base = data_dir()
-    return os.path.exists(os.path.join(base, ".setup-done")) and os.path.isdir(
-        os.path.join(base, "node_modules", "playwright")
-    )
+    if not os.path.exists(os.path.join(base, ".setup-done")):
+        return False
+    if not os.path.isdir(os.path.join(base, "node_modules", "playwright")):
+        return False
+    # Chromium vit dans le cache partagé ms-playwright, hors du workflow : il
+    # peut disparaître (cache vidé, montée de version de playwright qui change
+    # la révision attendue). Sans lui, le démon échoue à chaque lancement —
+    # mieux vaut repasser en « installing » et le retélécharger.
+    exe = chromium_path()
+    return bool(exe) and os.path.exists(exe)
 
 
 def setup_failed():
