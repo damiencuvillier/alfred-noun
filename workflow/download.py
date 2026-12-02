@@ -405,6 +405,9 @@ def _fetch_image_uncached(icon_id, fmt, backend):
     except browser.DaemonError as err:
         if err.auth_required:
             print(t("not_logged_in"))
+        elif err.browser_missing:
+            browser.repair_browser(WORKFLOW_DIR)
+            print(t("browser_missing"))
         else:
             print(t("download_failed", err))
         sys.exit(1)

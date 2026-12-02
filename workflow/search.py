@@ -461,6 +461,17 @@ def run_browser(query, limit, png_size):
         )
         return
     except browser.DaemonError as err:
+        if err.browser_missing:
+            browser.repair_browser(WORKFLOW_DIR)
+            alfred_output(
+                [
+                    message_item(
+                        t("ui_browser_missing_title"), t("ui_browser_missing_sub")
+                    )
+                ],
+                rerun=2,
+            )
+            return
         alfred_output([message_item(t("ui_error_title"), str(err))])
         return
 

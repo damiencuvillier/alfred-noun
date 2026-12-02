@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2.3.1"  # doit suivre server.mjs : un démon d'une autre version est relancé
+VERSION = "2.4.0"  # doit suivre server.mjs : un démon d'une autre version est relancé
 BUNDLE = (
     os.environ.get("alfred_workflow_bundleid")
     or "com.damiencuvillier.alfred.nounproject"
@@ -31,9 +31,12 @@ class DaemonDown(Exception):
 class DaemonError(Exception):
     """Le démon a répondu par une erreur."""
 
-    def __init__(self, message, auth_required=False):
+    def __init__(self, message, auth_required=False, browser_missing=False):
         super().__init__(message)
         self.auth_required = auth_required
+        # Le démon tourne mais son Chromium a disparu : réparable sans
+        # intervention (voir repair_browser).
+        self.browser_missing = browser_missing
 
 
 def data_dir():
@@ -68,6 +71,7 @@ def call(path, params=None, timeout=20, on_port=None):
         raise DaemonError(
             error_body.get("error") or "erreur démon (HTTP %d)" % err.code,
             auth_required=bool(error_body.get("authRequired")),
+            browser_missing=bool(error_body.get("browserMissing")),
         ) from err
     except (urllib.error.URLError, OSError, ValueError) as err:
         raise DaemonDown(str(err)) from err
@@ -132,9 +136,9 @@ def setup_done():
     if not os.path.isdir(os.path.join(base, "node_modules", "playwright")):
         return False
     # Chromium vit dans le cache partagé ms-playwright, hors du workflow : il
-    # peut disparaître (cache vidé, montée de version de playwright qui change
-    # la révision attendue). Sans lui, le démon échoue à chaque lancement —
-    # mieux vaut repasser en « installing » et le retélécharger.
+    # peut disparaître (cache vidé, `playwright install` d'un autre projet qui
+    # fait le ménage…). Sans lui, le démon échoue à chaque lancement — mieux
+    # vaut repasser en « installing » et le retélécharger.
     exe = chromium_path()
     return bool(exe) and os.path.exists(exe)
 
@@ -163,7 +167,11 @@ def setup_running():
 
 def _log_tail(name):
     try:
-        with open(os.path.join(data_dir(), name), "r", encoding="utf-8") as handle:
+        # errors="replace" : la barre de progression de « playwright install »
+        # écrit des caractères multi-octets tronqués dans le log.
+        with open(
+            os.path.join(data_dir(), name), "r", encoding="utf-8", errors="replace"
+        ) as handle:
             lines = [line.strip() for line in handle.readlines() if line.strip()]
         return lines[-1] if lines else ""
     except OSError:
@@ -254,6 +262,25 @@ def reset_start_guards():
             pass
 
 
+def repair_browser(workflow_dir):
+    """Chromium manquant : arrête le démon et relance l'installation.
+
+    Retourne le couple (state, detail) attendu des appelants d'ensure().
+    """
+    try:
+        call("/quit", timeout=5)
+    except (DaemonDown, DaemonError):
+        pass
+    reset_start_guards()
+    try:
+        os.remove(os.path.join(data_dir(), ".setup-done"))
+    except OSError:
+        pass
+    if not setup_running():
+        start_setup(workflow_dir)
+    return ("installing", setup_log_tail())
+
+
 def ensure(workflow_dir):
     """Retourne (state, detail) :
     ready / starting / installing / no-node / failed / setup-failed."""
@@ -270,6 +297,10 @@ def ensure(workflow_dir):
             time.sleep(1)
             start_daemon(workflow_dir)
             return ("starting", None)
+        if not setup_done():
+            # Chromium a disparu sous les pieds d'un démon encore vivant : il
+            # répond /status mais échouera au prochain lancement de page.
+            return repair_browser(workflow_dir)
         _write_failures(0)
         return ("ready", status)
     except (DaemonDown, DaemonError):

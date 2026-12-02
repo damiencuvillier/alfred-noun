@@ -23,7 +23,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createRequire } from 'node:module';
 
-const VERSION = '2.3.1'; // doit suivre la version d'info.plist (handshake client)
+const VERSION = '2.4.0'; // doit suivre la version d'info.plist (handshake client)
 const HOME = process.env.HOME || '';
 const DATA_DIR =
   process.env.NP_DATA_DIR ||
@@ -83,6 +83,14 @@ async function launch(headedMode) {
     // Ne jamais laisser un contexte à moitié lancé (page sur about:blank) :
     // le prochain ensure() croirait le navigateur prêt.
     await closeBrowser();
+    if (/Executable doesn't exist/i.test(String(err && err.message))) {
+      // Chromium a disparu du cache partagé ms-playwright. On le signale par
+      // un drapeau : le client relance l'installation au lieu d'afficher la
+      // trace playwright.
+      const missing = new Error('Chromium manquant du cache ms-playwright');
+      missing.browserMissing = true;
+      throw missing;
+    }
     throw err;
   }
   log('navigateur lancé (' + (headedMode ? 'visible' : 'headless') + ')');
@@ -352,6 +360,7 @@ const server = http.createServer(async (req, res) => {
     send(err.authRequired ? 401 : 500, {
       error: String((err && err.message) || err),
       authRequired: !!(err && err.authRequired),
+      browserMissing: !!(err && err.browserMissing),
     });
   }
 });
